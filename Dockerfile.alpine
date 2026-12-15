@@ -1,10 +1,10 @@
 # syntax=docker/dockerfile:1
-FROM docker.io/nginxproxy/docker-gen:0.17.2 AS docker-gen
+FROM docker.io/nginxproxy/docker-gen:0.18.0 AS docker-gen
 
-FROM docker.io/nginxproxy/forego:0.18.8 AS forego
+FROM docker.io/nginxproxy/forego:0.18.9 AS forego
 
 # Build the final image
-FROM docker.io/library/nginx:1.31.9-alpine
+FROM docker.io/library/nginx:1.31.11-alpine
 
 ARG NGINX_PROXY_VERSION
 # Add DOCKER_GEN_VERSION environment variable because 
@@ -36,4 +36,4 @@ COPY app nginx.tmpl LICENSE /app/
 WORKDIR /app/
 
 ENTRYPOINT ["/app/docker-entrypoint.sh"]
-CMD ["forego", "start", "-r"]
+CMD ["forego", "start", "-r", "-f", "/app/Procfile"]
