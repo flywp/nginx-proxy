@@ -88,11 +88,7 @@
     {{- $ipv6 := "" }}
     #     networks:
     {{- range sortObjectsByKeysAsc $.container.Networks "Name" }}
-        {{- /*
-             * TODO: Only ignore the "ingress" network for Swarm tasks (in case
-             * the user is not using Swarm mode and names a network "ingress").
-             */}}
-        {{- if eq .Name "ingress" }}
+        {{- if and (eq .Name "ingress") (index $.container.Labels "com.docker.swarm.task.id") }}
     #         {{ .Name }} (ignored)
             {{- continue }}
         {{- end }}
@@ -632,7 +628,7 @@ proxy_set_header Proxy "";
         {{- end }}
 
         {{- range $path, $vpath := $vhost }}
-            {{- if not (hasPrefix "/" $path) }}
+            {{- if not (or (hasPrefix "/" $path) (hasPrefix "~" $path)) }}
                 {{- continue }}
             {{- end }}
 
@@ -896,7 +892,9 @@ server {
     server_name _; # This is just an invalid value which will never trigger on a real hostname.
     server_tokens off;
     {{ template "access_log" (dict "Enable" $globals.config.enable_access_log) }}
+    {{- if parseBool $globals.config.enable_http2 }}
     http2 on;
+    {{- end }}
         {{- if $fallback_http }}
     listen {{ $globals.config.external_http_port }} {{- $proxy_protocol }}; {{- /* Do not add `default_server` (see comment above). */}}
                 {{- if $globals.config.enable_ipv6 }}

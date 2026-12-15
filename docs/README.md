@@ -333,20 +333,23 @@ Proxyed containers running in host network mode **must** use the [`VIRTUAL_PORT`
 
 ### Internet vs. Local Network Access
 
-If you allow traffic from the public internet to access your `nginx-proxy` container, you may want to restrict some containers to the internal network only, so they cannot be accessed from the public internet. On containers that should be restricted to the internal network, you should set the environment variable `NETWORK_ACCESS=internal`. By default, the _internal_ network is defined as `127.0.0.0/8, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16`. To change the list of networks considered internal, mount a file on the `nginx-proxy` at `/etc/nginx/network_internal.conf` with these contents, edited to suit your needs:
+If you allow traffic from the public internet to access your `nginx-proxy` container, you may want to restrict some containers to the internal network only, so they cannot be accessed from the public internet. On containers that should be restricted to the internal network, you should set the environment variable `NETWORK_ACCESS=internal`. By default, the _internal_ network is defined as `127.0.0.0/8, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, fc00::/7`. To change the list of networks considered internal, mount a file on the `nginx-proxy` at `/etc/nginx/network_internal.conf` with these contents, edited to suit your needs:
 
 ```nginx
 # These networks are considered "internal"
 allow 127.0.0.0/8;
 allow 10.0.0.0/8;
-allow 192.168.0.0/16;
 allow 172.16.0.0/12;
+allow 192.168.0.0/16;
+allow fc00::/7;
 
 # Traffic from all other networks will be rejected
 deny all;
 ```
 
 When internal-only access is enabled, external clients will be denied with an `HTTP 403 Forbidden`
+
+In a [separate containers setup](#separate-containers), mount this file on the nginx container at `/etc/nginx/network_internal.conf` when using `NETWORK_ACCESS=internal`. The dockergen image includes the default file, but the official nginx image does not. Without the file on nginx, nginx cannot load the generated configuration. The template checks for the file in the docker-gen container, not in nginx.
 
 > [!NOTE]
 > If there is a load-balancer / reverse proxy in front of `nginx-proxy` that hides the client IP (example: AWS Application/Elastic Load Balancer), you will need to use the nginx `realip` module (already installed) to extract the client's IP from the HTTP request headers. Please see the [nginx realip module configuration](http://nginx.org/en/docs/http/ngx_http_realip_module.html) for more details. This configuration can be added to a new config file and mounted in `/etc/nginx/conf.d/`.
@@ -573,7 +576,7 @@ To use custom `dhparam.pem` files per-virtual-host, the files should be named af
 > [!WARNING]
 > The default generated `dhparam.pem` key is 4096 bits for A+ security. Some older clients (like Java 6 and 7) do not support DH keys with over 1024 bits. In order to support these clients, you must provide your own `dhparam.pem`.
 
-In the separate container setup, no pre-generated key will be available and neither the [nginxproxy/docker-gen](https://hub.docker.com/r/nginxproxy/docker-gen) image, nor the offical [nginx](https://registry.hub.docker.com/_/nginx/) image will provide one. If you still want A+ security in a separate container setup, you should mount an RFC7919 DH key file to the nginx container at `/etc/nginx/dhparam/dhparam.pem`.
+In the separate container setup, no pre-generated key will be available and neither the [nginxproxy/docker-gen](https://hub.docker.com/r/nginxproxy/docker-gen) image, nor the official [nginx](https://registry.hub.docker.com/_/nginx/) image will provide one. If you still want A+ security in a separate container setup, you should mount an RFC7919 DH key file to the nginx container at `/etc/nginx/dhparam/dhparam.pem`.
 
 Set `DHPARAM_SKIP` environment variable to `true` to disable using default Diffie-Hellman parameters. The default value is `false`.
 
@@ -765,7 +768,7 @@ If the default certificate is also missing, nginx-proxy will:
 
 ### Certificate selection
 
-Summarizing all the above informations, nginx-proxy will select the certificate for a given virtual host using the following sequence:
+Summarizing all the above information, nginx-proxy will select the certificate for a given virtual host using the following sequence:
 
 1. if `CERT_NAME` is used, nginx-proxy will use the corresponding certificate if it exists (eg `foor.bar.com` → `CERT_NAME.crt`), or disable HTTPS for this virtual host if it does not. See [SAN certificates](#san-certificates).
 2. if a certificate exactly matching the virtual host hostname exist, nginx-proxy will use it (eg `foo.bar.com` → `foo.bar.com.crt`).
@@ -843,7 +846,7 @@ More reading on the potential TCP head-of-line blocking issue with HTTP/2: [HTTP
 
 ### HTTP/3 support
 
-HTTP/3 use the QUIC protocol over UDP (unlike HTTP/1.1 and HTTP/2 which work over TCP), so if you want to use HTTP/3 you'll have to explicitely publish the 443/udp port of the proxy in addition to the 443/tcp port:
+HTTP/3 use the QUIC protocol over UDP (unlike HTTP/1.1 and HTTP/2 which work over TCP), so if you want to use HTTP/3 you'll have to explicitly publish the 443/udp port of the proxy in addition to the 443/tcp port:
 
 ```console
 docker run --detach \
@@ -1379,6 +1382,7 @@ docker run --detach \
 > When `nginx` and `docker-gen` run in separate containers, they **must share the same files** used by template `exists` checks and generated `include` directives.
 > `/etc/nginx/conf.d` is the bare minimum required for nginx-proxy to work, but you may also want to share `/etc/nginx/certs`, `/etc/nginx/vhost.d`, `/etc/nginx/htpasswd`, and `/usr/share/nginx/html` if you use the features that require them.
 > If these paths are not shared, `docker-gen` may render a config that does not match what `nginx` can actually read.
+> If using `NETWORK_ACCESS=internal`, provide `/etc/nginx/network_internal.conf` to the nginx container as described in [Internet vs. Local Network Access](#internet-vs-local-network-access); it is already present in the dockergen image.
 
 Recommended shared volumes between `nginx` and `docker-gen`:
 
@@ -1510,7 +1514,7 @@ Configuration available on each proxied container, either by environment variabl
 
 ### Configuration by files
 
-Additional configuration and/or features available by mounting files to the nginx-proxy container (or to both the nginx and docker-gen containers in a [separate containers setup](#separate-containers)).
+Additional configuration and/or features available by mounting files to the nginx-proxy container (or, unless otherwise noted, to both the nginx and docker-gen containers in a [separate containers setup](#separate-containers)).
 
 In the following tables, `<VIRTUAL_HOST>` is the value of the `VIRTUAL_HOST` environment variable, or the SHA-1 hash of the regex if `VIRTUAL_HOST` is a regex. `<PATH_HASH>` is the SHA-1 hash of the path, as described in [Per-Virtual Path Location Configuration](#per-virtual_path-location-configuration).
 
@@ -1522,6 +1526,7 @@ In the following tables, `<VIRTUAL_HOST>` is the value of the `VIRTUAL_HOST` env
 | [`/etc/nginx/conf.d/<custom_name>.conf`](#proxy-wide) | Proxy-wide configuration, augmenting the default proxy settings. |
 | [`/etc/nginx/toplevel.conf.d/<custom_name>.conf`](#tcp-and-udp-stream) | Custom Nginx configuration, augmenting the default Nginx settings. |
 | [`/usr/share/nginx/html/errors/50x.html`](#custom-error-page) | Custom error page for 50x errors, replacing the default error page. |
+| [`/etc/nginx/network_internal.conf`](#internet-vs-local-network-access) | Internal-network access rules used by `NETWORK_ACCESS=internal`. In a separate containers setup, provide this file to nginx; it is included in the dockergen image. |
 
 #### Per-VIRTUAL_HOST configuration
 
